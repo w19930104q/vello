@@ -50,6 +50,9 @@ pub struct ImageCache {
     slots: Vec<Option<ImageResource>>,
     /// Stack of free indices.
     free_idxs: Vec<usize>,
+    /// Generation counters per slot, incremented on deallocation so that
+    /// stale [`ImageId`] handles referencing a reused slot are rejected.
+    generations: Vec<u32>,
 }
 
 impl core::fmt::Debug for ImageCache {
@@ -72,6 +75,7 @@ impl ImageCache {
             atlas_manager: MultiAtlasManager::new(config),
             slots: Vec::new(),
             free_idxs: Vec::new(),
+            generations: Vec::new(),
         }
     }
 
@@ -88,7 +92,12 @@ impl ImageCache {
 
     /// Get an image resource by its Id.
     pub fn get(&self, id: ImageId) -> Option<&ImageResource> {
-        self.slots.get(id.as_u32() as usize)?.as_ref()
+        let slot = self.slots.get(id.index as usize)?.as_ref()?;
+        let generation = self.generations.get(id.index as usize).copied().unwrap_or(0);
+        if generation != id.generation {
+            return None;
+        }
+        Some(slot)
     }
 
     /// Allocate an image in the cache, with optional transparent padding.
@@ -125,10 +134,12 @@ impl ImageCache {
             let index = self.slots.len();
             // Placeholder, will be replaced
             self.slots.push(None);
+            self.generations.push(0);
             index
         });
 
-        let image_id = ImageId::new(slot_idx as u32);
+        let generation = self.generations[slot_idx];
+        let image_id = ImageId::with_generation(slot_idx as u32, generation);
         let image_resource = ImageResource {
             width,
             height,
@@ -147,8 +158,17 @@ impl ImageCache {
 
     /// Deallocate an image from the cache, returning the image resource if it existed.
     pub fn deallocate(&mut self, id: ImageId) -> Option<ImageResource> {
-        let index = id.as_u32() as usize;
+        let index = id.index as usize;
         if let Some(image_resource) = self.slots.get_mut(index).and_then(Option::take) {
+            // Reject stale handles whose generation no longer matches the slot.
+            if self.generations[index] != id.generation {
+                // Put the resource back — it belongs to a newer allocation.
+                self.slots[index] = Some(image_resource);
+                return None;
+            }
+            // Bump the generation so that any outstanding `ImageId` handles
+            // for this slot are invalidated.
+            self.generations[index] = self.generations[index].wrapping_add(1);
             // Deallocate from the appropriate atlas
             let padded_width = image_resource.width + image_resource.padding * 2;
             let padded_height = image_resource.height + image_resource.padding * 2;

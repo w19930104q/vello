@@ -56,18 +56,35 @@ impl From<AlphaColor<Srgb>> for Paint {
 
 /// Opaque image handle
 #[derive(Clone, Copy, Hash, PartialEq, Eq, Debug)]
-pub struct ImageId(u32);
+pub struct ImageId {
+    index: u32,
+    generation: u32,
+}
 
 impl ImageId {
     // TODO: make this private in future
     /// Create a new image id from a u32.
+    ///
+    /// The generation is set to 0. Prefer obtaining `ImageId` values from
+    /// [`ImageCache::allocate`](crate::image_cache::ImageCache::allocate) so
+    /// that stale handles are automatically invalidated on slot reuse.
     pub fn new(value: u32) -> Self {
-        Self(value)
+        Self {
+            index: value,
+            generation: 0,
+        }
+    }
+
+    /// Create a new image id from an index and generation.
+    pub(crate) fn with_generation(index: u32, generation: u32) -> Self {
+        Self { index, generation }
     }
 
     /// Return the image id as a u32.
+    ///
+    /// This returns only the index; the generation is not included.
     pub fn as_u32(&self) -> u32 {
-        self.0
+        self.index
     }
 }
 
