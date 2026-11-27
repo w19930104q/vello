@@ -92,6 +92,7 @@ impl Encoding {
 
     /// Appends another encoding to this one with an optional transform.
     pub fn append(&mut self, other: &Self, transform: &Option<Transform>) {
+        let parent_flags = self.flags;
         let glyph_runs_base = {
             let offsets = self.stream_offsets();
             let stops_base = self.resources.color_stops.len();
@@ -160,7 +161,6 @@ impl Encoding {
         self.n_path_segments += other.n_path_segments;
         self.n_clips += other.n_clips;
         self.n_open_clips += other.n_open_clips;
-        self.flags = other.flags;
         if let Some(transform) = *transform {
             self.transforms
                 .extend(other.transforms.iter().map(|x| transform * *x));
@@ -171,6 +171,10 @@ impl Encoding {
             self.transforms.extend_from_slice(&other.transforms);
         }
         self.styles.extend_from_slice(&other.styles);
+        self.flags = parent_flags
+            | other.flags
+            | Self::FORCE_NEXT_TRANSFORM
+            | Self::FORCE_NEXT_STYLE;
     }
 
     /// Returns a snapshot of the current stream offsets.
