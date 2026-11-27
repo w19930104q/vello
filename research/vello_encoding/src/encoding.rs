@@ -47,7 +47,10 @@ pub struct Encoding {
     /// Number of encoded clips/layers.
     pub n_clips: u32,
     /// Number of unclosed clips/layers.
-    pub n_open_clips: u32,
+    /// This may become negative when `encode_end_clip` is called without a
+    /// matching `encode_begin_clip`, such as after a reset or when encodings
+    /// are split across commits and later appended.
+    pub n_open_clips: i32,
     /// Flags that capture the current state of the encoding.
     pub flags: u32,
 }
@@ -503,14 +506,12 @@ impl Encoding {
 
     /// Encodes an end clip command.
     pub fn encode_end_clip(&mut self) {
-        if self.n_open_clips > 0 {
-            self.draw_tags.push(DrawTag::END_CLIP);
-            // This is a dummy path, and will go away with the new clip impl.
-            self.path_tags.push(PathTag::PATH);
-            self.n_paths += 1;
-            self.n_clips += 1;
-            self.n_open_clips -= 1;
-        }
+        self.draw_tags.push(DrawTag::END_CLIP);
+        // This is a dummy path, and will go away with the new clip impl.
+        self.path_tags.push(PathTag::PATH);
+        self.n_paths += 1;
+        self.n_clips += 1;
+        self.n_open_clips -= 1;
     }
 
     /// Forces the next transform and style to be encoded even if they match

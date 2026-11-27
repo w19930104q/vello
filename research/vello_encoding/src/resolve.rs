@@ -124,7 +124,7 @@ pub fn resolve_solid_paths_only(encoding: &Encoding, packed: &mut Vec<u8>) -> La
     // Path tag stream
     layout.path_tag_base = size_to_words(data.len());
     data.extend_from_slice(bytemuck::cast_slice(&encoding.path_tags));
-    for _ in 0..encoding.n_open_clips {
+    for _ in 0..encoding.n_open_clips.max(0) as u32 {
         data.extend_from_slice(bytemuck::bytes_of(&PathTag::PATH));
     }
     data.resize(path_tag_padded, 0);
@@ -136,7 +136,7 @@ pub fn resolve_solid_paths_only(encoding: &Encoding, packed: &mut Vec<u8>) -> La
     // Bin data follows draw info
     layout.bin_data_start = encoding.draw_tags.iter().map(|tag| tag.info_size()).sum();
     data.extend_from_slice(bytemuck::cast_slice(&encoding.draw_tags));
-    for _ in 0..encoding.n_open_clips {
+    for _ in 0..encoding.n_open_clips.max(0) as u32 {
         data.extend_from_slice(bytemuck::bytes_of(&DrawTag::END_CLIP));
     }
     // Draw data stream
@@ -229,7 +229,7 @@ impl Resolver {
             if pos < stream.len() {
                 data.extend_from_slice(bytemuck::cast_slice(&stream[pos..]));
             }
-            for _ in 0..encoding.n_open_clips {
+            for _ in 0..encoding.n_open_clips.max(0) as u32 {
                 data.extend_from_slice(bytemuck::bytes_of(&PathTag::PATH));
             }
             data.resize(path_tag_padded, 0);
@@ -263,7 +263,7 @@ impl Resolver {
         layout.bin_data_start = encoding.draw_tags.iter().map(|tag| tag.info_size()).sum();
         {
             data.extend_from_slice(bytemuck::cast_slice(&encoding.draw_tags));
-            for _ in 0..encoding.n_open_clips {
+            for _ in 0..encoding.n_open_clips.max(0) as u32 {
                 data.extend_from_slice(bytemuck::bytes_of(&DrawTag::END_CLIP));
             }
         }
@@ -621,13 +621,13 @@ impl SceneBufferSizes {
     /// stream sizes.
     fn new(encoding: &Encoding, patch_sizes: &StreamOffsets) -> Self {
         let n_path_tags =
-            encoding.path_tags.len() + patch_sizes.path_tags + encoding.n_open_clips as usize;
+            encoding.path_tags.len() + patch_sizes.path_tags + encoding.n_open_clips.max(0) as usize;
         let path_tag_padded = align_up(n_path_tags, 4 * crate::config::PATH_REDUCE_WG);
         let buffer_size = path_tag_padded
             + slice_size_in_bytes(&encoding.path_data, patch_sizes.path_data)
             + slice_size_in_bytes(
                 &encoding.draw_tags,
-                patch_sizes.draw_tags + encoding.n_open_clips as usize,
+                patch_sizes.draw_tags + encoding.n_open_clips.max(0) as usize,
             )
             + slice_size_in_bytes(&encoding.draw_data, patch_sizes.draw_data)
             + slice_size_in_bytes(&encoding.transforms, patch_sizes.transforms)
